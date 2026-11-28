@@ -21,7 +21,7 @@ The main design decisions are:
 6. **Senior review:** only the designated senior-reviewer account or the mapped Team Lead may record a senior-review outcome. Developers and QA reviewers cannot do so. A Team Lead relay of ChatGPT's review records the Team Lead as the authenticated actor and ChatGPT as the attributed participant; it must not claim ChatGPT was the authenticated actor.
 7. **Import/export:** extend the existing board JSON format with versioned workflow metadata. The current import path recreates cards and columns, so the implementation must remap source IDs to newly generated IDs before restoring relationships. Legacy exports remain importable.
 8. **Migrations:** reserve backend Flyway V3–V6 for P1-02 through P1-05. V1 and V2 are immutable. All new migrations are additive and preserve existing data.
-9. **Security gap:** the inspected Auth Server does not issue a signed access-token client_id claim. A separately approved Auth Server change is required before the backend can enforce the requested positive allowlist. The documented MCP direct-backend path also does not match the backend's current gateway-header actor resolver; this trust path must be investigated before protected decisions are implemented.
+9. **Security gaps:** the inspected Auth Server does not issue a signed access-token client_id claim. A separately approved Auth Server change is required before protected decisions can enforce the requested positive allowlist. The Team Lead has clarified that `webtools-kanban-mcp.yaml` routes MCP requests to the API Gateway at `localhost:8090`; this bypasses Cloudflare ingress only, not the API Gateway. The MCP README's direct-backend routing description is therefore stale or incomplete. The actual gateway validation and trusted-header behavior still need verification.
 10. **Branches:** all four service repos default to master and contain develop. The target policy is feature branches from develop, PRs into develop for test integration, and a separately authorized promotion from develop to master for production. Current CI does not yet consistently validate develop; details are in §3.
 
 This is a design proposal for Dev1 QA and Claude.ai coordination review. The security gaps are explicit prerequisites, not permission to silently expand P1-05.
@@ -126,17 +126,20 @@ The backend BoardRole enum has VIEWER, EDITOR and OWNER. BoardAccessService.requ
 
 **Decision:** store one team_lead_user_id in the board workflow profile. That user must have current OWNER membership on the same board. Protected decisions require the authenticated actor to equal this exact mapped user and the user's current role to remain OWNER. A different OWNER is not a Team Lead solely by being an OWNER. Transfer of the Team Lead mapping is a separate audited OWNER action. The mapped Team Lead cannot be removed or demoted until the mapping is transferred.
 
-### 4.2 Backend actor resolution currently assumes trusted gateway headers
+### 4.2 Backend actor resolution relies on trusted API Gateway context
 
-AuthUserArgumentResolver reads X-User-Id, X-User-Email, X-User-Display-Name and X-User-Avatar-Url. Its source comments say the API Gateway replaces these values after JWT validation. UserProvisioningService similarly assumes the central UUID comes from a trusted gateway. The inspected backend POM does not include the OAuth2 resource-server starter, and its source tree contains no backend JWT resource-server security configuration.
+AuthUserArgumentResolver reads X-User-Id, X-User-Email, X-User-Display-Name and X-User-Avatar-Url. Its source comments say the API Gateway replaces these values after JWT validation. UserProvisioningService similarly assumes the central UUID comes from a trusted gateway. The inspected backend POM does not include the OAuth2 resource-server starter, and its source tree contains no backend JWT resource-server security configuration. This is consistent with an architecture in which the gateway is the JWT authentication boundary and the backend consumes gateway-asserted identity context.
 
-The MCP README says MCP-to-backend traffic bypasses the public API Gateway and calls the backend over the private service route. McpConfig forwards the original Authorization header, but its interceptor does not itself add X-User-* identity headers. This is a source-level trust-path mismatch. It does not prove the deployed route is insecure, because the runtime gateway and Config Server configuration were not inspected, but source alone does not prove the backend obtains identity context correctly for direct MCP traffic.
+The Team Lead clarified that Config Server's `webtools-kanban-mcp.yaml` configures MCP to call the API Gateway at `localhost:8090`, because MCP and the gateway run on the same homelab machine. Thus the MCP request bypasses Cloudflare ingress, but it does **not** bypass the API Gateway. The request paths converge at the gateway:
 
-**Required resolution before P1-05:** inspect live gateway and Config Server routing and prove one of these secure arrangements:
-- the backend validates the bearer JWT itself and extracts actor/client claims from the verified token; or
-- a trusted gateway validates the token, strips all caller-supplied identity/client headers, injects verified context, and is the only reachable route to the backend.
+- Web client → Cloudflare → API Gateway (:8090) → Kanban Backend
+- MCP server → API Gateway (`localhost:8090`) → Kanban Backend
 
-Private network reachability alone is not authorization. The backend must not trust externally supplied X-User-Id, X-User-Email or client-ID headers. Direct service access must not bypass the trusted authentication boundary. This investigation may need a separately scoped card; do not silently fold unapproved code changes into P1-05.
+The MCP README's statement that MCP calls the backend directly over a private service route conflicts with this runtime configuration and must be corrected after the configuration is independently inspected. McpConfig forwards the original Authorization header; the gateway must validate that bearer token on the localhost route just as it does for the Cloudflare-originated route. The backend then relies on the gateway to strip caller-supplied identity headers and inject verified X-User-* context.
+
+**Required resolution before P1-05:** inspect the actual API Gateway and Config Server configuration to verify that both ingress paths enforce the same JWT validation, issuer/audience/expiry checks, and trusted identity-header handling. Confirm that the backend is not reachable through an alternate route that bypasses the gateway, and that caller-supplied X-User-* and client-ID headers are stripped before trusted values are injected.
+
+Cloudflare is not the authentication boundary in this design; it is an external ingress/proxy layer. Bypassing Cloudflare from the same homelab host is acceptable only if the API Gateway remains the mandatory authentication boundary. Private network or localhost reachability alone is not authorization. The backend continues to enforce application authorization (board membership, Team Lead mapping, role checks and workflow rules) using trusted gateway context.
 
 ### 4.3 Auth Server does not issue a signed OAuth client_id claim
 
@@ -563,11 +566,12 @@ These are proposals only. This PR does not create or edit Kanban cards.
 
 **Proposed security card B — Prove and close backend actor/client trust path**
 
-- Inspect backend, MCP and actual API Gateway/Config Server runtime settings.
-- Verify which component validates JWTs, how X-User-* headers are stripped/replaced, and whether direct backend access can bypass that boundary.
-- Resolve the mismatch between MCP's documented direct backend calls and backend's gateway-header-based AuthUser resolver.
-- Backend must extract identity/client context from verified JWT claims or a demonstrably trusted gateway-only context. Spoofed external headers must be rejected.
-- Add tests for spoofed X-User-Id, X-User-Email and client-ID headers, direct backend access and missing/invalid claims.
+- Inspect backend, MCP, API Gateway and Config Server runtime settings, including `webtools-kanban-mcp.yaml`.
+- Verify that both Cloudflare→Gateway and MCP→Gateway (`localhost:8090`) paths validate the bearer JWT and apply identical issuer/audience/expiry checks.
+- Verify the gateway strips caller-supplied X-User-* and client-ID headers before injecting values derived from verified token claims.
+- Verify that the backend has no alternate reachable route that bypasses the gateway; backend application authorization remains authoritative for board membership, Team Lead mapping and workflow rules.
+- Correct the MCP README if its direct-backend routing description is stale.
+- Add tests for spoofed identity/client headers, attempted direct backend access and missing/invalid claims.
 - Blocks P1-05. Any implementation scope must be separately approved if it extends existing cards.
 
 **Proposed CI card C — Align integration and production branch CI**
@@ -659,7 +663,7 @@ This table maps requirements to implementation and verification cards. P1-11 cro
 - Repository source access is confirmed for all required source files. The default branch SHAs, develop branch presence and ahead/behind state are in §§2–3.
 - The Dev1/Dev2 access matrix is a target plan, not proof that GitHub permissions have been provisioned. The coordinator/Team Lead must confirm after accounts exist.
 - No Render workspace was selected, so the live service branch configuration was not inspected. The target mapping is master=production and develop=test; live service mapping remains an operational verification item.
-- No runtime API Gateway or Config Server settings were inspected. The actor/client trust-path finding in §4.2 must be validated in the runtime environment.
+- The Team Lead clarified that Config Server's `webtools-kanban-mcp.yaml` routes MCP through the API Gateway at `localhost:8090`; this bypasses Cloudflare only. The actual gateway JWT-validation and trusted-header configuration still requires source/runtime verification.
 - ChatGPT has no Kanban MCP access in this session. No claim is made that P1-01 was moved or commented on by ChatGPT. The Team Lead should record the move/comment using the prefix in the task instructions.
 - The Team Lead accepted use of Team Lead GitHub credentials for ChatGPT/Claude.ai. This design never treats GitHub identity, PR review, commit author or merge as proof of AI authorship or human decision authorization.
 - No implementation code or migration was added to any of the four service repositories.
@@ -669,7 +673,7 @@ This table maps requirements to implementation and verification cards. P1-11 cro
 Review this design against the approved requirements revision and inspected source baselines. Focus on:
 - Team Lead/OWNER distinction and least privilege
 - Missing signed client_id claim and separate Auth Server card
-- Backend/MCP actor trust path, header spoofing and direct service access
+- Backend/MCP actor trust path, gateway JWT validation on both ingress paths, header spoofing and alternate direct service access
 - Flyway migration order, relational constraints and backward compatibility
 - API/MCP consistency and modern/legacy tool parity
 - revision/SHA staleness, append-only history and protected decision rules
