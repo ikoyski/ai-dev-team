@@ -58,7 +58,31 @@ Repository links at the inspected revisions:
 
 All four source repositories and the required source files were readable. The MCP repository has no Flyway migration directory; persistence migrations are in the backend repository. No blocker is raised for source access.
 
-### 2.3 Current architecture confirmed from code
+### 2.3 Shared platform architecture
+
+The Kanban services operate within a shared homelab platform that provides centralized configuration, service discovery and a common API gateway. These platform components are part of the architecture and must be considered when reviewing service communication, deployment and security boundaries.
+
+| Platform component | Responsibility in the architecture | Design implications |
+|---|---|---|
+| Config Server | Centralized external configuration consumed by services. For example, the MCP service receives its gateway routing configuration from `webtools-kanban-mcp.yaml`. | Runtime routing and service settings should be verified against the active Config Server configuration rather than inferred only from repository defaults or README descriptions. Secrets and environment-specific values remain configuration concerns, not hard-coded design assumptions. |
+| Service Registry | Service registration and discovery for platform services. | Service-to-service routing and discovery depend on registered service identities and runtime health/registration. The registry is not an authentication or authorization boundary. |
+| API Gateway | Common API entry point and routing layer in front of the Kanban backend; it is the intended JWT validation boundary and supplies trusted identity context to the backend. | Both Cloudflare-originated web traffic and the MCP service's localhost call must pass through the gateway. The gateway must validate bearer tokens, remove caller-supplied identity headers and inject verified identity context. The backend remains responsible for application-level authorization. |
+
+The high-level request paths are:
+
+```text
+Web client ──> Cloudflare ──> API Gateway ──> Kanban Backend
+MCP server ────────────────> API Gateway ──> Kanban Backend
+                                  ▲
+                    Config Server supplies service configuration
+                    Service Registry supports service discovery
+```
+
+The MCP-to-gateway call uses `localhost:8090` because MCP and the gateway are deployed on the same homelab machine. This avoids the Cloudflare ingress hop; it does not bypass the API Gateway. Cloudflare is an external ingress/proxy layer, not the system's JWT authentication boundary. The Service Registry provides discovery, not identity validation. The Config Server supplies configuration, not authorization decisions.
+
+This section documents the platform architecture at the design level. Exact registry implementation, service registration settings, gateway route/filter configuration and active runtime values must be confirmed from the deployed configuration during the security-path verification described in §4.2; they are not inferred here.
+
+### 2.4 Current architecture confirmed from code
 
 | Component | Confirmed ownership and source locations |
 |---|---|
