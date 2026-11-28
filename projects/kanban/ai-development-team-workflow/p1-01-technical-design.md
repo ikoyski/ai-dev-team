@@ -289,7 +289,7 @@ Use a controlled, extensible checkpoint type vocabulary for Phase 1:
 | Type | Purpose | Who can record |
 |---|---|---|
 | INDEPENDENT_QA | QA PASS/FAIL, checks, findings, limitations, evidence and exact PR head SHA | Assigned QA participant only |
-| SENIOR_REVIEW | Senior review result, findings and exact PR head SHA | Designated senior reviewer or Team Lead only |
+| SENIOR_REVIEW | Senior review result, findings and exact PR head SHA | Designated ChatGPT senior-review participant through its authenticated Kanban user; relayed entries use `TEAM_LEAD_RELAY` provenance |
 | MERGE_AUTHORIZATION | Permission to merge a specific PR head SHA into develop | Mapped Team Lead through kanban-web only |
 | TEST_DEPLOYMENT | Test environment, deployed SHA, result/time and evidence | Authorized operator/editor; provenance recorded |
 | TEST_ACCEPTANCE | Human ACCEPTED/REJECTED against exact tested revision | Mapped Team Lead through kanban-web only |
@@ -300,11 +300,7 @@ For `INDEPENDENT_QA` and `SENIOR_REVIEW`, support `PASS`, `FAIL` and `NEEDS_CLAR
 
 ### 5.5 Senior-review recording rights and ChatGPT relay
 
-The backend rule for SENIOR_REVIEW is:
-- allow the authenticated designated senior reviewer user; or
-- allow the authenticated mapped Team Lead.
-
-A developer or QA reviewer cannot record a senior review even if they are an EDITOR or another OWNER. The backend must compare the authenticated user against the profile and role; a self-asserted reviewer name is not enough.
+The backend rule for SENIOR_REVIEW is to allow only the authenticated user ID mapped to the designated ChatGPT senior-review participant. The Team Lead may human-operate that dedicated ChatGPT Kanban account to enter a ChatGPT-authored review, with the origin recorded as `TEAM_LEAD_RELAY`; the Team Lead's ordinary user account is not a substitute senior-review identity. A developer or QA reviewer cannot record a senior review even if they are an EDITOR or another OWNER. The backend must compare the authenticated user against the profile and role; a self-asserted reviewer name is not enough.
 
 ChatGPT is the designated senior reviewer and has a dedicated authenticated Kanban user. The Team Lead human-operates that ChatGPT account when entering a ChatGPT-authored review into Kanban. Use this prefix:
 
