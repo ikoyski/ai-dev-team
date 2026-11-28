@@ -531,7 +531,7 @@ P1-06, P1-07 and P1-08 must be sequential because they share the card modal, RES
 | src/main/resources/db/migration/V3 through V6 | Ordered Flyway history | Dev1; one migration/PR at a time, P1-02 → P1-03 → P1-04 → P1-05 |
 | entity/, repository/, new workflow DTOs | Workflow data model | Dev1; P1-02 → P1-04 sequential |
 | BoardAccessService.java and AuthUserArgumentResolver.java | Authorization and actor-context boundary | Dev1; sensitive changes only after trust-path prerequisite is resolved |
-| CardService.java and BoardService.java | Card and board domain behavior | Dev1; coordinate P1-03/P1-04; P1-10 import work after P1-03 |
+| CardService.java and BoardService.java | Card and board domain behavior | Dev1; coordinate P1-03/P1-04; P1-10A import work after P1-03 |
 | CardController.java, BoardController.java and new workflow controllers | Backend REST endpoints | Dev1; contract first, implementation P1-02 → P1-05 |
 | BoardMapper.java and ImportBoardRequest.java | Board/card mapping and import DTO | Dev1; contract/data model first; P1-10A owns backend import-specific modifications after P1-03 |
 | BoardService/CardService import/export handling and backend transfer tests | Server-side validation, transactional replacement and ID/participant remapping | Dev1; P1-10A, after P1-03 and coordinated with P1-04 file ownership |
@@ -756,9 +756,9 @@ This table maps requirements to implementation and verification cards. P1-11 cro
 - The Dev1/Dev2 matrix documents personal forks and Read-only upstream access for public repositories; fork existence, exact permissions and GitHub Actions approval settings must be verified per account. The private Config Server remains Team Lead-controlled.
 - The Render test workspace and live service branch/deploy configuration were inspected on 2026-11-28: Gateway, Config Server and Backend are on `develop`, with active deploy commits `12b410c`, `61fc094` and `383b819` respectively. The active Render test Backend is publicly addressable with `0.0.0.0/0`; this is a confirmed direct-access trust-boundary gap, not a passed isolation check. The Render **Kanban MCP** service's attempted deploy of README-only commit `83431569` failed at startup after Config Server returned HTTP 429; the previous Render MCP deploy remains the last successful deploy record. Separately, the Team Lead confirmed the homelab Kanban MCP deployment and test passed.
 - The Team Lead confirmed the homelab Cloudflare Tunnel exposes only Auth Server, API Gateway and Homelab Management MCP; the Kanban Backend and Kanban MCP are not direct Cloudflare origins. Dev1 and Dev2 must use the Render Kanban web/MCP environment only and must not use LAN URLs or call the LAN Backend directly. Their runtimes are on the LAN and may technically reach the Backend, so this is an operating restriction rather than technical isolation. The human-only guarantee against those agents on the LAN depends on compliance and is a residual limitation that P1-11 must test/document.
-- The Team Lead clarified that Config Server's `webtools-kanban-mcp.yaml` routes MCP through the API Gateway at `localhost:8090`; this bypasses Cloudflare only. The MCP README correction was merged to master by PR #13 at [`a8d35469c869`](https://github.com/ikoyski/webtools-kanban-mcp/commit/a8d35469c86906d4934c5d99f7923b416826a7c1). Gateway code and checked-in route configuration support the intended JWT boundary, but homelab runtime configuration, spoofed-header behavior over both ingress paths and homelab Backend isolation still require runtime verification.
+- The Team Lead clarified that Config Server's `webtools-kanban-mcp.yaml` routes MCP through the API Gateway at `localhost:8090`; this bypasses Cloudflare only. The MCP README correction was merged to master by PR #13 at [`a8d35469c869`](https://github.com/ikoyski/webtools-kanban-mcp/commit/a8d35469c86906d4934c5d99f7923b416826a7c1). Gateway code and checked-in route configuration support the intended JWT path, but homelab runtime token/scope validation and spoofed-header behavior over both ingress paths still require runtime verification. The LAN Backend is reachable from LAN-based AI runtimes under the current network arrangement; the Render-only rule is not technical isolation.
 - ChatGPT has a dedicated authenticated Kanban user for architecture/senior-review attribution. The Team Lead may human-operate that account to relay ChatGPT-authored entries; use `TEAM_LEAD_RELAY` provenance and do not claim autonomous ChatGPT MCP activity unless independently confirmed.
-- The Team Lead accepted use of Team Lead GitHub credentials for ChatGPT/Claude.ai. This design never treats GitHub identity, PR review, commit author or merge as proof of AI authorship or human decision authorization.
+- ChatGPT and Claude.ai use the accepted Team Lead GitHub credential context; Dev1 and Dev2 use their own GitHub identities and personal forks. GitHub actor identity, PR review and commit author fields alone do not prove which participant authored or reviewed work, nor do they prove human authorization.
 - No implementation code or migration was added to any of the four service repositories.
 
 ### Dev1 — independent technical QA
@@ -785,7 +785,7 @@ Review:
 - separate security and CI prerequisite cards
 - card scope and owner/QA changes before any implementation task enters Ready
 
-Claude.ai has no repository access under the current arrangement; the Team Lead provides this PR and source links for coordinator review and records the review result in Kanban.
+Claude.ai performs the coordinator review against the actual upstream PR and design revision using its available repository access, then records the coordination result under its own Kanban identity. Repository actor attribution remains separate from the coordinator's Kanban identity.
 
 ### Team Lead
 
