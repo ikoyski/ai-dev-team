@@ -21,7 +21,7 @@ The main design decisions are:
 6. **Senior review:** only the designated senior-reviewer account or the mapped Team Lead may record a senior-review outcome. Developers and QA reviewers cannot do so. A Team Lead relay of ChatGPT's review records the Team Lead as the authenticated actor and ChatGPT as the attributed participant; it must not claim ChatGPT was the authenticated actor.
 7. **Import/export:** extend the existing board JSON format with versioned workflow metadata. The current import path recreates cards and columns, so the implementation must remap source IDs to newly generated IDs before restoring relationships. Legacy exports remain importable.
 8. **Migrations:** reserve backend Flyway V3–V6 for P1-02 through P1-05. V1 and V2 are immutable. All new migrations are additive and preserve existing data.
-9. **Security gaps:** the inspected Auth Server does not issue a signed access-token client_id claim. A separately approved Auth Server change is required before protected decisions can enforce the requested positive allowlist. The Team Lead has clarified that `webtools-kanban-mcp.yaml` routes MCP requests to the API Gateway at `localhost:8090`; this bypasses Cloudflare ingress only, not the API Gateway. The MCP README's direct-backend routing description is therefore stale or incomplete. The actual gateway validation and trusted-header behavior still need verification.
+9. **Security gaps:** the inspected Auth Server does not issue a signed access-token client_id claim. A separately approved Auth Server change is required before protected decisions can enforce the requested positive allowlist. The Team Lead has clarified that `webtools-kanban-mcp.yaml` routes MCP requests to the API Gateway at `localhost:8090`; this bypasses Cloudflare ingress only, not the API Gateway. The MCP README routing correction is now committed on the MCP `develop` branch at [`83431569ebd7`](https://github.com/ikoyski/webtools-kanban-mcp/tree/83431569ebd71b8deaa740b47a28d6866dee5174). The correction documents MCP-to-Gateway calls and the Gateway's Eureka-backed `lb://` routes; it does not close the remaining runtime trust-path verification or signed-client-ID prerequisite.
 10. **Branches:** all four service repos default to master and contain develop. The target policy is feature branches from develop, PRs into develop for test integration, and a separately authorized promotion from develop to master for production. Current CI does not yet consistently validate develop; details are in §3.
 
 This is a design proposal for Dev1 QA and Claude.ai coordination review. The security gaps are explicit prerequisites, not permission to silently expand P1-05.
@@ -42,45 +42,59 @@ There is a metadata inconsistency in the supplied document itself: its header sa
 
 I confirmed source access, not merely README access. The following source material was readable and inspected.
 
-| Repository | Default branch | Default-branch SHA inspected | Source inspected |
+| Repository | Branch / source ref inspected | Commit SHA inspected | Source inspected |
 |---|---|---|---|
 | ikoyski/kanban | master | e9ea2a7b5f311e7a40cdb2a91c26cd5d9fbe1da4 | API client, import/export orchestration, card actions, card UI/modal and Playwright workflow |
 | ikoyski/webtools-kanban-backend | master | 383b819c30149c8fd3ee5d10709e6d5e7483d45d | V1/V2 Flyway SQL, entities, request/response DTOs, controllers, services, role checks, actor resolver and Maven workflow |
-| ikoyski/webtools-kanban-mcp | master | e88c4aa0d3187bf83ec4f29d6d50e56c5678d7f9 | JWT decoder/filter, request token context, backend API client, modern tool repository, legacy tool catalog/config and Maven workflow |
+| ikoyski/webtools-kanban-mcp | develop | 83431569ebd71b8deaa740b47a28d6866dee5174 | README routing correction, JWT decoder/filter, request token context, backend API client, modern tool repository, legacy tool catalog/config and Maven workflow |
 | ikoyski/webtools-auth | master | 6b9e294945b61a7379838e0d48f9f3f873e9f755 | Authorization server config, JWT customizer, JWK config, registered-client seeder, SecurityConfig, database migrations and Maven workflow |
 
 Repository links at the inspected revisions:
 
 - https://github.com/ikoyski/kanban/tree/e9ea2a7b5f311e7a40cdb2a91c26cd5d9fbe1da4
 - https://github.com/ikoyski/webtools-kanban-backend/tree/383b819c30149c8fd3ee5d10709e6d5e7483d45d
-- https://github.com/ikoyski/webtools-kanban-mcp/tree/e88c4aa0d3187bf83ec4f29d6d50e56c5678d7f9
+- https://github.com/ikoyski/webtools-kanban-mcp/tree/83431569ebd71b8deaa740b47a28d6866dee5174
 - https://github.com/ikoyski/webtools-auth/tree/6b9e294945b61a7379838e0d48f9f3f873e9f755
 
 All four source repositories and the required source files were readable. The MCP repository has no Flyway migration directory; persistence migrations are in the backend repository. No blocker is raised for source access.
 
 ### 2.3 Shared platform architecture
 
-The Kanban services operate within a shared homelab platform that provides centralized configuration, service discovery and a common API gateway. These platform components are part of the architecture and must be considered when reviewing service communication, deployment and security boundaries.
+The Kanban services use shared platform components for externalized configuration, Eureka service registration/discovery and API routing. Their responsibilities are distinct: Eureka supplies instance locations to load-balancer-aware callers; the API Gateway performs the HTTP routing and JWT/identity-context boundary; Config Server supplies environment-specific route and service configuration.
 
 | Platform component | Responsibility in the architecture | Design implications |
 |---|---|---|
-| Config Server | Centralized external configuration consumed by services. For example, the MCP service receives its gateway routing configuration from `webtools-kanban-mcp.yaml`. | Runtime routing and service settings should be verified against the active Config Server configuration rather than inferred only from repository defaults or README descriptions. Secrets and environment-specific values remain configuration concerns, not hard-coded design assumptions. |
-| Service Registry | Service registration and discovery for platform services. | Service-to-service routing and discovery depend on registered service identities and runtime health/registration. The registry is not an authentication or authorization boundary. |
-| API Gateway | Common API entry point and routing layer in front of the Kanban backend; it is the intended JWT validation boundary and supplies trusted identity context to the backend. | Both Cloudflare-originated web traffic and the MCP service's localhost call must pass through the gateway. The gateway must validate bearer tokens, remove caller-supplied identity headers and inject verified identity context. The backend remains responsible for application-level authorization. |
+| Config Server | Centralized external configuration consumed by services. For example, `webtools-kanban-mcp.yaml` sets the MCP API client base URL to the local API Gateway, and `webtools-api-gateway.yaml` defines private Gateway routes. | Review the environment-specific Config Server document for actual route destinations. Do not infer runtime behavior from service README files or repository defaults alone. Config Server supplies configuration, not authorization decisions. |
+| Service Registry (Eureka) | Registers service instances and makes their advertised addresses available to discovery-aware clients. | Eureka does not proxy HTTP requests, act as general-purpose DNS, or authenticate/authorize callers. In the homelab, Spring Cloud Gateway uses Spring Cloud LoadBalancer to resolve its `lb://` route destinations against Eureka. MCP registers as a discoverable destination for the Gateway's `lb://webtools-kanban-mcp` route; MCP's outbound Kanban API `RestClient` does not use Eureka to resolve the backend. |
+| API Gateway | Performs HTTP routing and is the configured JWT validation boundary for protected backend routes; it replaces caller-supplied `X-User-*` values with claims from the verified token. | Both Cloudflare-originated web traffic and MCP's localhost API call pass through the Gateway. Backend application authorization remains authoritative for Kanban permissions. Gateway route filters, audience/scopes and trusted-header behavior must be verified for each deployed environment. |
 
-The high-level request paths are:
+The request and discovery paths differ between the homelab and Render test environments:
 
 ```text
 Web client ──> Cloudflare ──> API Gateway ──> Kanban Backend
-MCP server ────────────────> API Gateway ──> Kanban Backend
-                                  ▲
-                    Config Server supplies service configuration
-                    Service Registry supports service discovery
+                                      └── homelab: lb://webtools-kanban-backend (Eureka)
+                                      └── Render test: explicit HTTPS backend URL
+
+MCP client ──> Cloudflare ──> API Gateway ──> Kanban MCP
+                                      └── homelab: lb://webtools-kanban-mcp (Eureka)
+                                      └── Render test: explicit HTTPS MCP URL
+
+Kanban MCP ──> API Gateway ──> Kanban Backend
+   homelab: http://localhost:8090/kanban-backend/v1
+   Render test: https://webtools-test-api-gateway.onrender.com/kanban-backend/v1
+                              └── homelab backend route: lb://webtools-kanban-backend
+                              └── Render test: explicit HTTPS backend URL
+
+Config Server supplies the environment-specific URLs and Gateway routes.
 ```
 
-The MCP-to-gateway call uses `localhost:8090` because MCP and the gateway are deployed on the same homelab machine. This avoids the Cloudflare ingress hop; it does not bypass the API Gateway. Cloudflare is an external ingress/proxy layer, not the system's JWT authentication boundary. The Service Registry provides discovery, not identity validation. The Config Server supplies configuration, not authorization decisions.
+For the homelab deployment, MCP and the Gateway run on the same machine, so MCP calls `http://localhost:8090/kanban-backend/v1`. This bypasses Cloudflare ingress only; it does **not** bypass the API Gateway. MCP forwards the original caller token in an ordinary `RestClient` request to that Gateway URL. The Gateway's backend route then resolves `lb://webtools-kanban-backend` through Eureka and Spring Cloud LoadBalancer. The Gateway also resolves MCP itself through `lb://webtools-kanban-mcp` for inbound MCP traffic.
 
-This section documents the platform architecture at the design level. Exact registry implementation, service registration settings, gateway route/filter configuration and active runtime values must be confirmed from the deployed configuration during the security-path verification described in §4.2; they are not inferred here.
+For Render test, the public MCP configuration disables Eureka and points MCP at the test API Gateway HTTPS URL. The public Gateway configuration also disables Eureka and uses explicit HTTPS upstream URLs for the backend and MCP. Thus Eureka/`lb://` is an internal homelab Gateway routing mechanism, not a universal service-to-service calling convention.
+
+Cloudflare is an external ingress/proxy layer, not the system's JWT authentication boundary. Eureka provides service discovery, not identity validation; Config Server provides configuration, not authorization. The API Gateway must validate the delegated token on both the public and localhost backend paths, then replace untrusted identity headers with verified claims. The backend remains responsible for application-level authorization.
+
+The MCP README routing correction is recorded at [`83431569ebd7`](https://github.com/ikoyski/webtools-kanban-mcp/tree/83431569ebd71b8deaa740b47a28d6866dee5174). The design reflects the checked-in private and public Config Server documents; live deployed configuration, Eureka registration/advertised addresses and direct backend reachability remain operational verification items under §4.2.
 
 ### 2.4 Current architecture confirmed from code
 
@@ -159,7 +173,9 @@ The Team Lead clarified that Config Server's `webtools-kanban-mcp.yaml` configur
 - Web client → Cloudflare → API Gateway (:8090) → Kanban Backend
 - MCP server → API Gateway (`localhost:8090`) → Kanban Backend
 
-The MCP README's statement that MCP calls the backend directly over a private service route conflicts with this runtime configuration and must be corrected after the configuration is independently inspected. McpConfig forwards the original Authorization header; the gateway must validate that bearer token on the localhost route just as it does for the Cloudflare-originated route. The backend then relies on the gateway to strip caller-supplied identity headers and inject verified X-User-* context.
+The MCP README previously described direct MCP-to-backend Eureka routing. That documentation has now been corrected in MCP `develop` at [commit `83431569ebd7`](https://github.com/ikoyski/webtools-kanban-mcp/tree/83431569ebd71b8deaa740b47a28d6866dee5174). The checked-in MCP `McpConfig` creates a regular `RestClient` using `kanban.api.base-url`; the private Config Server sets this to `http://localhost:8090/kanban-backend/v1`. The private Gateway config routes the backend path to `lb://webtools-kanban-backend`, while the Render test config uses explicit HTTPS URLs and disables Eureka. Thus the MCP request bypasses Cloudflare only and still traverses the API Gateway.
+
+The Gateway's protected backend route configures `AuthenticationFilter` with the Kanban resource audience and read/write scopes. The filter validates the bearer JWT and replaces the `X-User-*` identity headers using verified claims. The same route applies to MCP-originated localhost calls. This source/config inspection supports the intended trust path, but does not substitute for verifying the active deployed configuration, gateway reachability constraints and backend isolation. The API Gateway filter does not establish a trusted OAuth `client_id` claim where the Auth Server does not issue one; client identity remains a separate unresolved prerequisite.
 
 **Required resolution before P1-05:** inspect the actual API Gateway and Config Server configuration to verify that both ingress paths enforce the same JWT validation, issuer/audience/expiry checks, and trusted identity-header handling. Confirm that the backend is not reachable through an alternate route that bypasses the gateway, and that caller-supplied X-User-* and client-ID headers are stripped before trusted values are injected.
 
@@ -594,7 +610,7 @@ These are proposals only. This PR does not create or edit Kanban cards.
 - Verify that both Cloudflare→Gateway and MCP→Gateway (`localhost:8090`) paths validate the bearer JWT and apply identical issuer/audience/expiry checks.
 - Verify the gateway strips caller-supplied X-User-* and client-ID headers before injecting values derived from verified token claims.
 - Verify that the backend has no alternate reachable route that bypasses the gateway; backend application authorization remains authoritative for board membership, Team Lead mapping and workflow rules.
-- Correct the MCP README if its direct-backend routing description is stale.
+- The stale MCP routing description has been corrected in `webtools-kanban-mcp` develop commit [`83431569ebd7`](https://github.com/ikoyski/webtools-kanban-mcp/tree/83431569ebd71b8deaa740b47a28d6866dee5174); this is a documentation correction only and does not close the runtime security verification.
 - Add tests for spoofed identity/client headers, attempted direct backend access and missing/invalid claims.
 - Blocks P1-05. Any implementation scope must be separately approved if it extends existing cards.
 
@@ -687,7 +703,7 @@ This table maps requirements to implementation and verification cards. P1-11 cro
 - Repository source access is confirmed for all required source files. The default branch SHAs, develop branch presence and ahead/behind state are in §§2–3.
 - The Dev1/Dev2 access matrix is a target plan, not proof that GitHub permissions have been provisioned. The coordinator/Team Lead must confirm after accounts exist.
 - No Render workspace was selected, so the live service branch configuration was not inspected. The target mapping is master=production and develop=test; live service mapping remains an operational verification item.
-- The Team Lead clarified that Config Server's `webtools-kanban-mcp.yaml` routes MCP through the API Gateway at `localhost:8090`; this bypasses Cloudflare only. The actual gateway JWT-validation and trusted-header configuration still requires source/runtime verification.
+- The Team Lead clarified that Config Server's `webtools-kanban-mcp.yaml` routes MCP through the API Gateway at `localhost:8090`; this bypasses Cloudflare only. The MCP README was corrected on develop at [`83431569ebd7`](https://github.com/ikoyski/webtools-kanban-mcp/tree/83431569ebd71b8deaa740b47a28d6866dee5174). Gateway JWT validation and trusted-header handling are supported by the checked-in filter and route configuration but still require verification against active runtime configuration, network reachability and backend isolation.
 - ChatGPT has no Kanban MCP access in this session. No claim is made that P1-01 was moved or commented on by ChatGPT. The Team Lead should record the move/comment using the prefix in the task instructions.
 - The Team Lead accepted use of Team Lead GitHub credentials for ChatGPT/Claude.ai. This design never treats GitHub identity, PR review, commit author or merge as proof of AI authorship or human decision authorization.
 - No implementation code or migration was added to any of the four service repositories.
