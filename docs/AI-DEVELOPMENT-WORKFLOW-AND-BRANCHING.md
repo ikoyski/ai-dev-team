@@ -17,6 +17,9 @@ This guide translates the organization-wide standard into a practical workflow f
 7. The standard workflow states remain those in the onboarding document. This guide does not require extra columns for each kind of review or deployment.
 8. GitHub PRs and commits are the evidence of code changes. Kanban cards coordinate work. Approved requirement documents define intended behavior.
 9. Every independently operating developer runtime has a stable DevN identity (Dev1, Dev2, … DevN), regardless of tool, model, or provider.
+10. Developers contribute through personal forks for public upstream repositories; they do not receive Write access to central upstream repositories.
+11. GitHub PRs from forks target the central upstream `develop` branch. The Team Lead authorizes the exact revision; ChatGPT performs the merge after that authorization using the accepted GitHub credential context.
+12. For the Kanban pilot, Dev1 and Dev2 use the Render test web/MCP endpoints only. They must not use homelab LAN URLs or call the LAN Backend directly. This is an operating restriction, not technical network isolation.
 
 OpenRouter is the model/provider routing layer; Claude Code is the coding harness. Identify the coding environment as Claude Code in task reports and optionally record the selected OpenRouter model.
 
@@ -24,9 +27,9 @@ OpenRouter is the model/provider routing layer; Claude Code is the coding harnes
 
 | Participant | Main responsibility | Typical actions when access is available |
 |---|---|---|
-| Human Team Lead | Product Owner and final authority | Discusses needs, approves plans, prioritizes work, reviews Kanban status, tests the test environment, authorizes production promotion |
-| ChatGPT.com | Chief Architect / Requirements Author / Senior Code Reviewer | Creates and updates requirement plans in this repository, inspects project code, prepares technical plans, reviews PRs, performs explicitly authorized GitHub merge operations |
-| Claude.ai | Project Coordinator (may support architecture discussions when assigned) | Reads approved plans, creates/updates Kanban cards, records handoffs, moves cards, coordinates work, initiates or coordinates test deployment if authorized access exists |
+| Human Team Lead | Product Owner and final authority | Discusses needs, approves plans, prioritizes work, reviews Kanban status, tests the test environment, and gives explicit merge/release authorization |
+| ChatGPT.com | Chief Architect / Requirements Author / Senior Code Reviewer | Creates and updates requirement plans, inspects project code, prepares technical plans, reviews PRs, and performs merges only after explicit Team Lead authorization for the exact SHA; uses the accepted shared GitHub credential context and its own Kanban user |
+| Claude.ai | Project Coordinator (may support architecture discussions when assigned) | Reads approved plans, creates/updates Kanban cards, records handoffs, moves cards, coordinates work, and uses the accepted shared GitHub credential context only where authorized |
 | Claude Code (Dev1) | Developer / independent QA reviewer | Implements assigned tasks or independently reviews Antigravity changes; OpenRouter is an optional model/provider route |
 | Antigravity (Dev2) | Developer / independent QA reviewer | Implements assigned tasks or independently reviews Claude Code changes |
 
@@ -39,7 +42,7 @@ Before assigning an action, confirm that the participant has the required access
 | Read the AI Development Team repository | Read the approved requirement plan directly | Coordinator or Team Lead supplies the canonical link/content; do not rely on an unapproved paraphrase |
 | Write the AI Development Team repository | Author/update approved planning artifacts | ChatGPT or another authorized repository contributor performs the update |
 | Kanban MCP | Read cards, comment, and move cards using supported operations | Coordinator or Team Lead with access performs the tracker update |
-| Project repository | Inspect code, create branches, commit, push, open PRs, review diffs | Request repository access or a handoff containing sufficient review evidence; do not claim code inspection |
+| Project repository | Inspect code, create branches in your own fork, commit, push to that fork, open PRs against upstream `develop`, review diffs | Request public read access or an approved handoff; do not request upstream Write merely to contribute; do not claim code inspection |
 | Deployment platform / controls (e.g., Render) | Deploy or inspect the test environment within granted permissions | Prepare deployment instructions and hand off to the authorized operator |
 | Test site | Perform relevant manual validation | Ask the Team Lead or authorized tester to perform acceptance testing |
 
@@ -252,22 +255,33 @@ If human testing passes, the Team Lead records explicit acceptance. The card can
 Required flow:
 
 ```text
-master (production)
+ikoyski/<repository>:master (production)
   ^
   | approved production promotion
   |
-develop (test)
+ikoyski/<repository>:develop (test)
   ^
-  | feature PRs
+  | PR from developer fork to upstream develop
   |
-feature/<task-name> (developer branch)
+<developer-account>/<repository>:feature/<task-name>
 ```
 
+Fork rules:
+- Each DevN uses a personal fork for every public repository it may modify. The fork is `origin`; the central `ikoyski/<repository>` repository is `upstream`.
+- Fetch the latest upstream `develop` and create each feature branch from that revision. Push feature branches only to the developer's own fork.
+- Open PRs from the fork to the central upstream `develop`. Developers have Read access to public upstream repositories and no Write permission there.
+- Developers do not approve or merge their own PRs. ChatGPT performs the merge only after the Human Team Lead explicitly authorizes the exact PR head SHA. The accepted GitHub credential context is shared with the Team Lead, so GitHub actor identity alone is not reliable authorship or human-approval evidence.
+- Private repositories are not forked by default. Access is granted only when required and approved; sensitive configuration repositories remain Team Lead-controlled.
+
+Kanban pilot environment restriction:
+- Dev1 and Dev2 use the Render test site and Render Kanban MCP endpoint for Kanban activity. They must not use homelab LAN service URLs or call the LAN Backend directly.
+- This is an operating rule, not a network control. Their runtime location may still make LAN services reachable; security design and verification must not describe this instruction as technical isolation.
+
 Rules:
-- Feature branches are created from the latest `develop`.
-- Feature PRs target `develop`, never `master`.
-- Developers do not push directly to `develop` or `master`.
-- Developers do not merge their own feature PRs.
+- Feature branches are created from the latest upstream `develop` in the developer's own fork.
+- Feature PRs originate from the developer fork and target central upstream `develop`, never `master`.
+- Developers push only to their own forks; they do not push directly to upstream `develop` or `master`.
+- Developers do not approve or merge their own feature PRs. ChatGPT merges only after explicit Team Lead authorization for the exact head SHA.
 - A feature PR may be merged into `develop` only after required reviews/checks pass and the Team Lead explicitly authorizes that specific test-integration merge.
 - Test deployment uses the exact integrated `develop` commit.
 - Production promotion happens only after Team Lead acceptance and explicit authorization.
