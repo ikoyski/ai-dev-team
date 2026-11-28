@@ -117,12 +117,12 @@ The default branch was verified from repository metadata. Branch presence, commi
 |---|---|---|---|---|---|
 | kanban frontend | master | Yes | e9ea2a7b5f311e7a40cdb2a91c26cd5d9fbe1da4 | e9ea2a7b5f311e7a40cdb2a91c26cd5d9fbe1da4 | Identical; 0 ahead / 0 behind |
 | Kanban backend | master | Yes | 383b819c30149c8fd3ee5d10709e6d5e7483d45d | 383b819c30149c8fd3ee5d10709e6d5e7483d45d | Identical; 0 ahead / 0 behind |
-| Kanban MCP | master | Yes | e88c4aa0d3187bf83ec4f29d6d50e56c5678d7f9 | e88c4aa0d3187bf83ec4f29d6d50e56c5678d7f9 | Identical; 0 ahead / 0 behind |
+| Kanban MCP | master | Yes | e88c4aa0d3187bf83ec4f29d6d50e56c5678d7f9 | 83431569ebd71b8deaa740b47a28d6866dee5174 | develop is ahead of master by 1 documentation-only commit |
 | Auth Server | master | Yes | 6b9e294945b61a7379838e0d48f9f3f873e9f755 | 1835b2ece046306fbddecdee11e44a9df10b186b | master is ahead by 1 commit; develop is behind by 1 |
 
 For Auth Server, develop at 1835b2e is the merge base and master at 6b9e294 is the one-commit-ahead merge commit titled “Merge develop: public-client refresh token fix”. Thus the feature work already on develop is included in master; master has the merge commit on top. This is not a divergent-history conflict.
 
-The three Kanban repositories currently have identical master and develop pointers. Their integration branches exist but have not yet received a separate commit. This is an initial synchronized state, not evidence that develop is absent.
+The frontend and backend repositories currently have identical master and develop pointers. Kanban MCP develop is now one documentation-only commit ahead of master because the README routing correction was committed on develop; master remains at the prior code/source baseline until that documentation change is promoted. The integration branches exist. Do not treat the MCP documentation commit as an application implementation change.
 
 ### 3.2 Target branch and environment policy
 
