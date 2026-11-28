@@ -113,9 +113,9 @@ This is the current roster, not a fixed team size or a permanent assignment of r
 
 | Participant | Current role | Current access constraint |
 |---|---|---|
-| Human Team Lead | Product direction, prioritization, final approval | Uses a separate human Kanban/GitHub identity; retains human-only approval authority |
-| ChatGPT | Chief Architect / Senior Technical Reviewer; may own architecture tasks or implement selected changes | Use only explicitly connected repository and tool access; attribute work to ChatGPT, never another participant |
-| Claude.ai | Project Coordinator | Uses its own configured Kanban identity; verify repository and deployment access before assigning those actions |
+| Human Team Lead | Product direction, prioritization, final approval | Uses the human Team Lead Kanban identity. The accepted GitHub credential context is also used for ChatGPT/Claude.ai operations; GitHub actor identity alone cannot distinguish human from AI-attributed activity. Human-only decisions remain explicit Team Lead actions. |
+| ChatGPT | Chief Architect / designated Senior Technical Reviewer; may own architecture tasks or implement selected changes | Has its own authenticated Kanban user. The Team Lead may human-operate that account to relay ChatGPT-authored reviews; mark the origin as `TEAM_LEAD_RELAY`. GitHub operations use the accepted shared Team Lead credential context, so attribute ChatGPT work explicitly rather than treating GitHub actor identity as proof. |
+| Claude.ai | Project Coordinator | Uses its own configured Kanban identity. GitHub operations use the accepted shared Team Lead credential context; verify repository and deployment access before assigning actions. |
 | Dev1 — Claude Code | Developer / independent QA reviewer | Own distinct authenticated Kanban user; current MCP client type `kanban-claude`; OpenRouter is an optional model/provider route |
 | Dev2 — Antigravity | Developer / independent QA reviewer | Own distinct authenticated Kanban user; current MCP client type `kanban-antigravity` |
 | DevN — future instances | Developer / independent QA reviewer | Each instance receives its own stable DevN identity and authenticated Kanban user; OAuth client IDs may be shared by application/harness type, but user identities, tokens, and sessions remain separate |
@@ -349,12 +349,12 @@ Current limitations:
 - Labels do not enforce permissions.
 - Verify available MCP operations before promising an action; do not assume unsupported operations such as deletion, column reordering, or membership administration are available through MCP.
 
-Suggested assignment labels:
-- agent:antigravity
-- agent:claude-code
-- agent:chatgpt (only when ChatGPT owns implementation)
-- qa:antigravity
-- qa:claude-code
+Suggested identity-based assignment labels:
+- dev:dev1, dev:dev2, ... dev:devN (stable developer-instance identity)
+- qa:dev1, qa:dev2, ... qa:devN (must identify a different instance from the developer)
+- architect:chatgpt (ChatGPT is the designated architect/senior reviewer and is not a DevN)
+
+Tool-family labels such as `agent:claude-code` or `agent:antigravity` may be supplemental metadata only; they must not replace DevN identity labels.
 
 Suggested type labels:
 - type:feature
